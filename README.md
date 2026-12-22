@@ -12,14 +12,14 @@ A financial signal processing web application that uses **Fast Fourier Transform
 
 ## 📌 Overview
 
-SignalAlpha transforms raw market data into frequency domain intelligence. Unlike standard price charts that only show what happened, SignalAlpha reveals **why** it happened by identifying dominant market cycles, separating signal from noise, and detecting structural shifts caused by events like war.
+SignalAlpha transforms raw market data into frequency domain intelligence. Unlike standard price charts that only show what happened, SignalAlpha reveals how often it moves, by looking for repeating cycles and separating them from noise.
 
-The application features two core modules:
+The application features two pages:
 
-| Module | Description |
+| Page | Description |
 |--------|-------------|
-| **Multi Stock Analysis** | Analyze real time stock prices using FFT to detect cycles, trends, and market stability |
-| **War Impact Analyzer** | Simulate geopolitical events and measure how they disrupt market frequency patterns |
+| **Stock cycles** | Analyze daily stock prices using FFT to detect cycles, trends, and market stability |
+| **Event study** | Use simulated prices to show how a shock could change market frequency patterns |
 
 ---
 
@@ -29,7 +29,7 @@ Traditional stock charts show price movement but hide the underlying patterns. I
 
 - What is the dominant trading cycle of this stock?
 - Is the market driven by signal or random noise?
-- How did a war event change market behavior?
+- How could a shock change market behavior?
 - Which assets are most sensitive to geopolitical shocks?
 
 **SignalAlpha answers these questions using FFT based signal processing.**
@@ -51,29 +51,29 @@ Traditional stock charts show price movement but hide the underlying patterns. I
 
 ## 📊 Features
 
-### Module 1: Multi Stock Analysis
+### Page 1: Stock cycles
 
 | Feature | Description |
 |---------|-------------|
-| Real Stock Data | Live prices from Yahoo Finance for US and Indian stocks |
+| Real Stock Data | Two years of daily prices from Yahoo Finance for US and Indian stocks |
 | Price Charts | Interactive Plotly charts with hover details |
 | FFT Spectrum | Frequency domain visualization showing dominant cycles |
 | Cycle Detection | Identifies dominant trading cycles in days (e.g., 23 day cycle) |
 | Noise Filtering | Separates meaningful signal from random market noise |
 | Trend Detection | Extracts clean trend lines from filtered signals |
-| Market Insights | Automatic assessment of noise level, volatility, and trading conditions |
+| Summary Table | Top cycles, trend, daily volatility and noise level for each stock |
 
-### Module 2: War Impact Analyzer
+### Page 2: Event study
+
+The prices on this page are **simulated**. The event dates are real, but the price moves are made up so that the method can be shown clearly.
 
 | Feature | Description |
 |---------|-------------|
-| Geopolitical Events | 4 real Israel Iran conflict dates (April October 2024) |
+| Events | 4 Israel and Iran conflict dates (April to October 2024) |
 | Asset Classes | Oil ETF, Gold ETF, Defence stocks, Crude Oil, S&P 500, India NIFTY |
-| 6 Panel Visualization | Price chart, returns chart, FFT before war, FFT after war, trend before, trend after |
-| Red War Line | Vertical marker on price and return charts indicating exact event date |
-| Metrics Comparison | Dominant cycle length, noise level, trend direction before vs after |
-| Automatic Conclusion | Severity rating (SEVERE / MODERATE / STABLE) based on noise change |
-| FFT Overlay | Direct comparison of frequency spectrums before and after event |
+| Before and after | Purple is before the event and orange is after, in every chart |
+| Charts | Price, returns, frequency spectrum and smoothed trend |
+| Metrics Comparison | Cycle length, noise level and trend before and after |
 
 ---
 
@@ -109,10 +109,9 @@ SignalAlpha uses a fixed cutoff of 0.1 for consistent before vs after comparison
 
 | Question | How SignalAlpha Answers |
 |----------|------------------------|
-| What is the dominant trading cycle of Reliance? | FFT spectrum shows peak magnitude at 23 days |
+| What is the dominant trading cycle of Reliance? | The FFT spectrum marks the strongest cycle lengths |
 | Is the market driven by signal or noise? | Compare noise level vs signal level from FFT halves |
-| Did the Iran drone attack disrupt oil markets? | Compare FFT spectrum before vs after April 13 2024 |
-| Which asset is most sensitive to war? | Compare noise increase percentage across assets |
+| How could a shock change the cycles? | Compare the simulated spectrum before and after the event |
 | Is the current trend reliable or just noise? | Filtered signal shows clean trend line |
 
 ---
