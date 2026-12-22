@@ -3,8 +3,6 @@ import yfinance as yf
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
-import time
 from datetime import datetime, timedelta
 
 # ── Page Config ──────────────────────────────────────────────────────────────
@@ -12,16 +10,38 @@ st.set_page_config(page_title="SignalAlpha", layout="wide")
 
 st.markdown("""
 <style>
-body, .main, .block-container { background-color: #0e1117; color: #e8eaf6; }
-h1, h2, h3 { color: #e8eaf6; }
-.stMetric label { color: #90caf9 !important; font-size: 0.8rem; }
-section[data-testid="stSidebar"] { background-color: #12151c; }
+.block-container { max-width: 1240px; padding-top: 3rem; }
+h1 { font-size: 2.4rem !important; letter-spacing: -.02em; }
+h2, h3 { letter-spacing: -.01em; }
+[data-testid="stMetric"] { border-top: 2px solid #1b1730; padding-top: .7rem; }
+[data-testid="stMetricLabel"] p { font-size: .95rem; }
 </style>
 """, unsafe_allow_html=True)
 
 # ── Sidebar Navigation ────────────────────────────────────────────────────────
-st.sidebar.title("⚡ SignalAlpha")
-page = st.sidebar.radio("Navigate", ["📈 Multi-Stock Analysis", "⚔️ War Impact Analyzer"])
+STOCKS_PAGE, EVENTS_PAGE = "Stock cycles", "Event study"
+st.sidebar.title("SignalAlpha")
+page = st.sidebar.radio("Page", [STOCKS_PAGE, EVENTS_PAGE], label_visibility="collapsed")
+
+# ── Chart style ───────────────────────────────────────────────────────────────
+BEFORE, AFTER, INK, SOFT = "#5b3fd6", "#d9580d", "#1b1730", "#6a667a"
+SERIES = ["#5b3fd6", "#d9580d", "#00845f", "#b0307f", "#2a6fdb", "#8a6100"]
+
+
+def draw(fig, x_title, y_title, height=340):
+    """Give every chart the same look, then show it."""
+    fig.update_layout(
+        height=height, template="plotly_white", margin=dict(t=30, b=10, l=10, r=10),
+        font=dict(size=14, color=INK), hovermode="x unified",
+        legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, title=None),
+    )
+    fig.update_xaxes(title=x_title, showgrid=False, linecolor="#c9c6d6", ticks="")
+    fig.update_yaxes(title=y_title, gridcolor="#eceaf3", zerolinecolor="#c9c6d6")
+    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+
+def line(x, y, name, color, width=2, **more):
+    return go.Scatter(x=x, y=y, name=name, line=dict(color=color, width=width), **more)
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -66,175 +86,91 @@ def filtered_trend(returns, cutoff=0.1, window=10):
 
 def trend_direction(trend):
     slope = float(trend[-1]) - float(trend[0])
-    return "Uptrend ↑" if slope > 0 else ("Downtrend ↓" if slope < 0 else "Neutral →")
+    return "Up" if slope > 0 else ("Down" if slope < 0 else "Flat")
 
 
 # ════════════════════════════════════════════════════════════════════════════════
-# PAGE 1 — Multi-Stock Analysis (original, preserved exactly)
+# PAGE 1 — Real prices from Yahoo Finance
 # ════════════════════════════════════════════════════════════════════════════════
 
-if page == "📈 Multi-Stock Analysis":
+if page == STOCKS_PAGE:
 
-    st.title("SignalAlpha — Multi-Stock Frequency Intelligence")
-    st.sidebar.header("Controls")
+    st.title("Do these stocks move in cycles?")
+    st.write("Two years of daily prices from Yahoo Finance, split into waves of different lengths.")
 
     STOCK_LIST = [
         "RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS",
         "ICICIBANK.NS", "SBIN.NS", "AAPL", "MSFT", "GOOGL", "AMZN"
     ]
 
-    tickers = st.sidebar.multiselect("Select Stocks", STOCK_LIST, default=["RELIANCE.NS"])
-    cutoff  = st.sidebar.slider("Frequency Cutoff", 0.01, 0.5, 0.1)
+    tickers = st.sidebar.multiselect("Stocks", STOCK_LIST, default=["RELIANCE.NS"])
+    cutoff  = st.sidebar.slider("Highest frequency to keep", 0.01, 0.5, 0.1, help="Lower values remove more of the fast, noisy movement.")
 
     if not tickers:
-        st.warning("Please select at least one stock from the sidebar.")
+        st.info("Choose at least one stock on the left.")
         st.stop()
 
-    # Fetch data
-    data_dict = {}
-    with st.spinner("Fetching market data..."):
-        time.sleep(1)
+    # Fetch data. Skip any stock with too few prices to analyse.
+    closes = {}
+    with st.spinner("Getting prices…"):
         for ticker in tickers:
-            df = yf.download(ticker, period="2y", interval="1d", auto_adjust=True)
-            data_dict[ticker] = df
+            data = yf.download(ticker, period="2y", interval="1d", auto_adjust=True, progress=False)
+            prices = data["Close"].squeeze().dropna().astype(np.float64) if len(data) else pd.Series(dtype=np.float64)
+            if len(prices) >= 10:
+                closes[ticker] = prices
+            else:
+                st.warning(f"No prices came back for {ticker}. Check your connection and try again.")
+    if not closes:
+        st.stop()
 
-    # Price Chart + FFT Spectrum
-    col1, col2 = st.columns(2)
+    colors = {ticker: SERIES[i % len(SERIES)] for i, ticker in enumerate(closes)}
 
-    with col1:
-        fig_price = go.Figure()
-        for ticker in tickers:
-            prices = data_dict[ticker]['Close'].squeeze().dropna().astype(np.float64)
-            fig_price.add_trace(go.Scatter(x=prices.index, y=prices.values, name=ticker))
-        fig_price.update_layout(
-            title="Stock Prices", template="plotly_dark",
-            xaxis_title="Date", yaxis_title="Price"
-        )
-        st.plotly_chart(fig_price, use_container_width=True)
+    st.subheader("Price")
+    st.caption("Every stock starts at 100, so they can be compared.")
+    fig = go.Figure([line(p.index, p.values / p.values[0] * 100, t, colors[t]) for t, p in closes.items()])
+    fig.update_traces(hovertemplate="%{y:.1f}")
+    draw(fig, None, "Start = 100")
 
-    with col2:
-        fig_fft = go.Figure()
-        cycle_summary = {}
-
-        for ticker in tickers:
-            prices = data_dict[ticker]['Close'].squeeze().dropna().astype(np.float64)
-            if len(prices) < 10:
-                continue
-            returns = compute_returns(prices)
-            freqs, mags = fft_spectrum(returns)
-
-            fig_fft.add_trace(go.Scatter(
-                x=freqs, y=mags, name=f"{ticker} spectrum", opacity=0.25
-            ))
-
-            peak_idx = np.argsort(mags)[-5:]
-            labels, cycles = [], []
-            for i in peak_idx:
-                f = float(freqs[i])
-                if f > 0.001:
-                    days = round(1.0 / f, 1)
-                    labels.append(f"{days}d")
-                    cycles.append(days)
-                else:
-                    labels.append("")
-
-            if cycles:
-                cycle_summary[ticker] = round(float(np.mean(cycles)), 1)
-
-            fig_fft.add_trace(go.Scatter(
-                x=freqs[peak_idx], y=mags[peak_idx],
-                mode='markers+text',
-                marker=dict(size=10, color='red'),
-                text=labels, textposition="top center",
-                textfont=dict(size=12, color="white"),
-                name=f"{ticker} dominant"
-            ))
-
-        fig_fft.update_layout(
-            title="Frequency Spectrum with Dominant Cycles", template="plotly_dark",
-            xaxis_title="Frequency (Cycles per Day)", yaxis_title="Magnitude"
-        )
-        st.plotly_chart(fig_fft, use_container_width=True)
-
-    # Filtered Signal + Trend
-    st.subheader("Market Signal (Noise-Reduced + Trend)")
-    fig_signal    = go.Figure()
-    trend_summary = {}
-
-    for ticker in tickers:
-        prices = data_dict[ticker]['Close'].squeeze().dropna().astype(np.float64)
-        if len(prices) < 10:
-            continue
+    st.subheader("Which cycles stand out?")
+    st.caption("A tall peak means a cycle of that length. The dots mark the five strongest for each stock.")
+    fig, rows = go.Figure(), []
+    for ticker, prices in closes.items():
         returns = compute_returns(prices)
-        sig, trend = filtered_trend(returns, cutoff)
+        freqs, mags = fft_spectrum(returns)
+        top = np.argsort(mags)[-5:]
+        fig.add_trace(line(freqs, mags, ticker, colors[ticker], 1.5, opacity=0.6, customdata=1 / freqs, hovertemplate="%{customdata:.1f} days"))
+        fig.add_trace(go.Scatter(x=freqs[top], y=mags[top], mode="markers", showlegend=False, hoverinfo="skip",
+                                 marker=dict(size=10, color=colors[ticker], line=dict(color="white", width=2))))
+        noise, signal = noise_and_signal(returns)
+        rows.append({
+            "Stock": ticker,
+            "Average of the top cycles": f"{dominant_cycle(freqs, mags)} days",
+            "Smoothed trend": trend_direction(filtered_trend(returns, cutoff)[1]),
+            "Daily volatility": f"{np.std(returns) * 100:.2f}%",
+            "Noise level": f"{noise:.3f}",
+        })
+    draw(fig, "Cycles per day", "Strength")
 
-        fig_signal.add_trace(go.Scatter(y=sig,   name=f"{ticker} Filtered", opacity=0.4))
-        fig_signal.add_trace(go.Scatter(y=trend, name=f"{ticker} Trend", line=dict(width=3)))
+    st.subheader("Returns with the noise removed")
+    fig = go.Figure()
+    for ticker, prices in closes.items():
+        _, trend = filtered_trend(compute_returns(prices), cutoff)
+        fig.add_trace(line(prices.index[1:], trend, ticker, colors[ticker], hovertemplate="%{y:.3%}"))
+    fig.update_yaxes(tickformat=".1%")
+    draw(fig, None, "Smoothed daily return")
 
-        slope = float(trend[-1]) - float(trend[0])
-        trend_summary[ticker] = "Uptrend" if slope > 0 else ("Downtrend" if slope < 0 else "Neutral")
-
-    fig_signal.update_layout(
-        template="plotly_dark",
-        xaxis_title="Time (Data Points)", yaxis_title="Filtered Return Value"
-    )
-    st.plotly_chart(fig_signal, use_container_width=True)
-
-    # Interpretation Summary
-    st.markdown("---")
-    st.subheader("Market Interpretation Summary")
-    for ticker in tickers:
-        st.markdown(f"### {ticker}")
-        if ticker in cycle_summary:
-            st.write(f"Dominant Cycle ≈ {cycle_summary[ticker]} days")
-        if ticker in trend_summary:
-            st.write(f"Trend: {trend_summary[ticker]}")
-
-    # Market Insight Panel
-    st.markdown("---")
-    st.subheader("Market Insight Panel")
-
-    for ticker in tickers:
-        prices = data_dict[ticker]['Close'].squeeze().dropna().astype(np.float64)
-        if len(prices) < 10:
-            st.markdown(f"### {ticker} — Insufficient data")
-            continue
-        returns = compute_returns(prices)
-        noise_level, signal_level = noise_and_signal(returns)
-        volatility = float(np.std(returns))
-
-        st.markdown(f"### {ticker}")
-        if noise_level > signal_level:
-            st.warning("High noise → Market is unstable / unpredictable")
-        else:
-            st.success("Stronger structure → Some trend present")
-
-        if volatility > 0.03:
-            st.warning("High volatility → Risky movement")
-        else:
-            st.info("Moderate volatility")
-
-        if noise_level > signal_level and volatility > 0.03:
-            st.error("Avoid trading — market too noisy")
-        elif signal_level > noise_level and volatility < 0.02:
-            st.success("Stable conditions — trend-following may work")
-        else:
-            st.info("Mixed signals — proceed with caution")
-
-    st.markdown("---")
-    st.markdown("Built with Signal Processing + Finance | Multi-Stock Analysis")
+    st.subheader("Summary")
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.caption("The strongest wave in any data looks like a cycle, even in pure noise. This is not trading advice.")
 
 
 # ════════════════════════════════════════════════════════════════════════════════
-# PAGE 2 — War Impact Analyzer (UNIQUE BEHAVIOR FOR EACH ASSET)
+# PAGE 2 — Event study on simulated prices (each asset behaves differently)
 # ════════════════════════════════════════════════════════════════════════════════
 
 else:
-    st.title("⚔️ War Impact Analyzer")
-    st.markdown(
-        "Simulated market data showing how geopolitical conflict events disrupt market "
-        "frequency patterns. **Each asset has unique behavior** matching real-world characteristics."
-    )
+    st.title("What does a shock do to the cycles?")
+    st.info("The events are real, but these prices are simulated. Each asset is given its own typical reaction.")
 
     # ── Asset profiles: UNIQUE cyclical patterns for each asset ─────────────────────
     ASSET_PROFILES = {
@@ -317,10 +253,9 @@ else:
     }
 
     # ── Sidebar Controls ───────────────────────────────────────────────────────
-    st.sidebar.header("War Impact Controls")
-    selected_asset = st.sidebar.selectbox("Select Asset", list(ASSET_PROFILES.keys()))
-    selected_event = st.sidebar.selectbox("Select War Event", list(WAR_EVENTS.keys()))
-    war_cutoff     = st.sidebar.slider("FFT Frequency Cutoff", 0.01, 0.5, 0.1, key="war_cutoff")
+    selected_asset = st.sidebar.selectbox("Asset", list(ASSET_PROFILES.keys()))
+    selected_event = st.sidebar.selectbox("Event", list(WAR_EVENTS.keys()))
+    war_cutoff     = st.sidebar.slider("Highest frequency to keep", 0.01, 0.5, 0.1, key="war_cutoff")
 
     profile    = ASSET_PROFILES[selected_asset]
     event_info = WAR_EVENTS[selected_event]
@@ -435,206 +370,66 @@ else:
     dir_a = trend_direction(trend_a)
 
     noise_change_pct = ((noise_a - noise_b) / noise_b * 100) if noise_b != 0 else 0
+    vol_b, vol_a = float(np.std(ret_before)) * 100, float(np.std(ret_after)) * 100
 
-    # ── Event Banner with Asset Description ───────────────────────────────────────────
-    st.markdown(f"""
-    <div style="background:#1e2a3a;border-left:4px solid {profile['color']};padding:12px 18px;
-                border-radius:6px;margin-bottom:16px;">
-      <strong style="color:{profile['color']};">📅 {selected_event} — {selected_asset}</strong><br>
-      <span style="color:#cbd5e1;font-size:0.9rem;">{event_info['desc']}</span><br>
-      <span style="color:#94a3b8;font-size:0.85rem;">📈 {profile['desc']}</span>
-    </div>
-    """, unsafe_allow_html=True)
+    # ── What happened ──────────────────────────────────────────────────────────
+    st.subheader(f"{selected_asset}")
+    st.write(f"{event_info['desc']} In this simulation: {profile['desc'][0].lower()}{profile['desc'][1:]}.")
 
-    st.caption(
-        "ℹ️ Prices are synthetically generated with **asset-specific behavior**. "
-        "Oil spikes violently, gold gradually rises, defence stocks step up, indices dip then recover."
-    )
-
-    # ── 3×2 Plot Grid ─────────────────────────────────────────────────────────
-    st.subheader(f"📊 {selected_asset} — Signal Analysis")
-
-    fig = make_subplots(
-        rows=3, cols=2,
-        subplot_titles=(
-            "Full Price Chart (war date = red line)",
-            "Daily Log Returns (war date = red line)",
-            f"FFT Spectrum — BEFORE War (dominant cycle ≈ {cycle_b} days)" if cycle_b else "FFT Spectrum — BEFORE War",
-            f"FFT Spectrum — AFTER War (dominant cycle ≈ {cycle_a} days)" if cycle_a else "FFT Spectrum — AFTER War",
-            "Filtered Trend — BEFORE War",
-            "Filtered Trend — AFTER War",
-        ),
-        vertical_spacing=0.10,
-        horizontal_spacing=0.08,
-    )
-
-    asset_color = profile["color"]
-    war_x_str   = event_info["date"]
-
-    # Plot 1 — Full price chart
-    fig.add_trace(go.Scatter(
-        x=prices_all.index, y=prices_all.values,
-        name="Price", line=dict(color=asset_color, width=1.5)
-    ), row=1, col=1)
-
-    # Plot 2 — Full log returns
-    ret_all   = compute_returns(prices_all)
-    dates_ret = prices_all.index[1: 1 + len(ret_all)]
-    fig.add_trace(go.Scatter(
-        x=dates_ret, y=ret_all,
-        name="Returns", line=dict(color="#fbbf24", width=1), opacity=0.85
-    ), row=1, col=2)
-
-    # Red vertical war-date lines
-    for xref in ("x1", "x2"):
-        fig.add_shape(
-            type="line",
-            x0=war_x_str, x1=war_x_str,
-            y0=0, y1=1,
-            xref=xref, yref="paper",
-            line=dict(color="red", width=2, dash="dash"),
-        )
-
-    # War date annotation above price chart
-    fig.add_annotation(
-        x=war_x_str, y=1.03,
-        xref="x1", yref="paper",
-        text="⚔️ War Event",
-        showarrow=False,
-        font=dict(color="red", size=11),
-    )
-
-    # Plot 3 — FFT before (green)
-    fig.add_trace(go.Scatter(
-        x=fb_freqs, y=fb_mags,
-        name="FFT Before", line=dict(color="#22c55e", width=2), opacity=0.9,
-        fill="tozeroy", fillcolor="rgba(34,197,94,0.12)"
-    ), row=2, col=1)
-
-    # Plot 4 — FFT after (red)
-    fig.add_trace(go.Scatter(
-        x=fa_freqs, y=fa_mags,
-        name="FFT After", line=dict(color="#ef4444", width=2), opacity=0.9,
-        fill="tozeroy", fillcolor="rgba(239,68,68,0.12)"
-    ), row=2, col=2)
-
-    # Plot 5 — Filtered trend before
-    fig.add_trace(go.Scatter(
-        y=sig_b, name="Signal Before",
-        line=dict(color="#22c55e", width=1), opacity=0.3
-    ), row=3, col=1)
-    fig.add_trace(go.Scatter(
-        y=trend_b, name="Trend Before",
-        line=dict(color="#4ade80", width=3)
-    ), row=3, col=1)
-
-    # Plot 6 — Filtered trend after
-    fig.add_trace(go.Scatter(
-        y=sig_a, name="Signal After",
-        line=dict(color="#ef4444", width=1), opacity=0.3
-    ), row=3, col=2)
-    fig.add_trace(go.Scatter(
-        y=trend_a, name="Trend After",
-        line=dict(color="#f87171", width=3)
-    ), row=3, col=2)
-
-    fig.update_layout(
-        height=950,
-        template="plotly_dark",
-        showlegend=False,
-        paper_bgcolor="#0e1117",
-        plot_bgcolor="#0e1117",
-        margin=dict(t=60, b=40, l=40, r=40),
-    )
-    fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(showgrid=True, gridcolor="#1e293b")
-
-    st.plotly_chart(fig, use_container_width=True)
-
-    # ── Metrics Panel ──────────────────────────────────────────────────────────
-    st.markdown("---")
-    st.subheader("📐 Before vs After — Metrics Comparison")
-
+    # ── Before and after in numbers ────────────────────────────────────────────
     c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Average top cycle, after", f"{cycle_a} days", f"{cycle_a - cycle_b:+.1f} days", delta_color="off")
+    c2.metric("Noise level, after", f"{noise_a:.3f}", f"{noise_change_pct:+.0f}%", delta_color="inverse")
+    c3.metric("Daily volatility, after", f"{vol_a:.2f}%", f"{vol_a - vol_b:+.2f} points", delta_color="inverse")
+    c4.metric("Smoothed trend, after", dir_a, f"{dir_b} before", delta_color="off", delta_arrow="off")
 
-    with c1:
-        st.metric("Dominant Cycle (Before)", f"{cycle_b} days" if cycle_b else "N/A")
-        st.metric("Dominant Cycle (After)",  f"{cycle_a} days" if cycle_a else "N/A")
+    # ── Price and returns ──────────────────────────────────────────────────────
+    def split_chart(before, after, fmt):
+        """One line in two colours, with a marker on the day of the event."""
+        fig = go.Figure([
+            line(before.index, before.values, "Before", BEFORE, hovertemplate=fmt),
+            line(after.index, after.values, "After", AFTER, hovertemplate=fmt),
+        ])
+        fig.add_shape(type="line", x0=war_date, x1=war_date, y0=0, y1=1, yref="paper", line=dict(color=INK, width=1, dash="dash"))
+        fig.add_annotation(x=war_date, y=1, yref="paper", text="Event", showarrow=False, xanchor="left", xshift=6, font=dict(color=INK))
+        return fig
 
-    with c2:
-        st.metric("Noise Level (Before)", f"{noise_b:.4f}")
-        st.metric(
-            "Noise Level (After)", f"{noise_a:.4f}",
-            delta=f"{noise_change_pct:+.1f}%",
-            delta_color="inverse"
-        )
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.subheader("Price")
+        draw(split_chart(prices_before, prices_after, "%{y:.2f}"), None, "Simulated price")
+    with right:
+        st.subheader("Daily returns")
+        returns_all = pd.Series(compute_returns(prices_all), index=prices_all.index[1:])
+        fig = split_chart(returns_all[returns_all.index < war_date], returns_all[returns_all.index >= war_date], "%{y:.2%}")
+        fig.update_yaxes(tickformat=".0%")
+        draw(fig, None, "Log return")
 
-    with c3:
-        st.metric("Trend Direction (Before)", dir_b)
-        st.metric("Trend Direction (After)",  dir_a)
+    # ── Spectrum and trend ─────────────────────────────────────────────────────
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.subheader("Strength of each cycle")
+        fig = go.Figure([
+            line(fb_freqs, fb_mags, "Before", BEFORE, customdata=1 / fb_freqs, hovertemplate="%{y:.2f}, %{customdata:.1f} days"),
+            line(fa_freqs, fa_mags, "After", AFTER, customdata=1 / fa_freqs, hovertemplate="%{y:.2f}, %{customdata:.1f} days"),
+        ])
+        draw(fig, "Cycles per day", "Strength")
+    with right:
+        st.subheader("Returns with the noise removed")
+        days = np.arange(len(trend_b))
+        fig = go.Figure([
+            line(days, trend_b, "Before", BEFORE, hovertemplate="%{y:.2%}"),
+            line(np.arange(len(trend_a)), trend_a, "After", AFTER, hovertemplate="%{y:.2%}"),
+        ])
+        fig.update_yaxes(tickformat=".1%")
+        draw(fig, "Trading days in each period", "Smoothed return")
 
-    with c4:
-        vol_b  = float(np.std(ret_before)) * 100
-        vol_a  = float(np.std(ret_after))  * 100
-        vol_chg = vol_a - vol_b
-        st.metric("Daily Volatility (Before)", f"{vol_b:.2f}%")
-        st.metric(
-            "Daily Volatility (After)", f"{vol_a:.2f}%",
-            delta=f"{vol_chg:+.2f}%", delta_color="inverse"
-        )
-
-    # ── Automatic Conclusion ───────────────────────────────────────────────────
-    st.markdown("---")
-    st.subheader("🧠 Automatic Market Conclusion")
-
-    if noise_change_pct > 20:
-        st.error(
-            f"🔴 **SEVERE DISRUPTION** — Noise increased by **{noise_change_pct:.1f}%** after the event.  \n"
-            f"Dominant cycle shortened: {cycle_b} → {cycle_a} days (high-frequency chaos).  \n"
-            f"**{selected_asset} reaction:** {profile['desc']}"
-        )
-    elif noise_change_pct > 0:
-        st.warning(
-            f"🟡 **MODERATE IMPACT** — Noise increased by **{noise_change_pct:.1f}%** after the event.  \n"
-            f"Dominant cycle shifted: {cycle_b} → {cycle_a} days.  \n"
-            f"**{selected_asset} reaction:** {profile['desc']}"
-        )
+    # ── In words ───────────────────────────────────────────────────────────────
+    st.subheader("In words")
+    if noise_change_pct > 0:
+        size = "much noisier" if noise_change_pct > 20 else "slightly noisier"
+        change = f"The simulated price became {size} after the event ({noise_change_pct:+.0f}%)."
     else:
-        st.success(
-            f"🟢 **STABLE** — Noise did not increase (Δ {noise_change_pct:.1f}%).  \n"
-            f"Cycle: {cycle_b} → {cycle_a} days.  \n"
-            f"**{selected_asset} reaction:** {profile['desc']}"
-        )
-
-    # ── FFT Overlay Comparison ─────────────────────────────────────────────────
-    st.markdown("---")
-    st.subheader("🔬 FFT Overlay — Before vs After")
-
-    fig_ov = go.Figure()
-    fig_ov.add_trace(go.Scatter(
-        x=fb_freqs, y=fb_mags, name="Before War",
-        line=dict(color="#22c55e", width=2), opacity=0.85,
-        fill="tozeroy", fillcolor="rgba(34,197,94,0.10)"
-    ))
-    fig_ov.add_trace(go.Scatter(
-        x=fa_freqs, y=fa_mags, name="After War",
-        line=dict(color="#ef4444", width=2), opacity=0.85,
-        fill="tozeroy", fillcolor="rgba(239,68,68,0.10)"
-    ))
-    fig_ov.update_layout(
-        template="plotly_dark", height=340,
-        xaxis_title="Frequency (Cycles per Day)",
-        yaxis_title="Magnitude",
-        legend=dict(orientation="h", y=1.05),
-        paper_bgcolor="#0e1117",
-        margin=dict(t=40, b=40, l=40, r=20)
-    )
-    st.plotly_chart(fig_ov, use_container_width=True)
-
-    st.markdown("---")
-    st.markdown(
-        "⚠️ *All prices in this section are synthetic simulations with **asset-specific behavior**. "
-        "Oil spikes violently, gold gradually rises, defence stocks step up, indices dip then recover. "
-        "FFT analysis and structural conclusions are mathematically real.*"
-    )
-    st.markdown("Built with Signal Processing + Finance | War Impact Analyzer")
+        change = f"The simulated price did not become noisier after the event ({noise_change_pct:+.0f}%)."
+    st.write(f"{change} The average of its strongest cycles went from {cycle_b} to {cycle_a} days.")
+    st.caption("The analysis is real, but the prices are made up. This says nothing about how the asset really moved.")
